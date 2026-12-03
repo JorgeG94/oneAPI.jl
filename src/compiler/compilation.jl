@@ -274,9 +274,20 @@ end
 function link_kernel(image::Vector{UInt8}, entry::String,
                      exception_sites::Vector{GPUCompiler.ExceptionSite},
                      ctx::ZeContext, dev::ZeDevice)
-    mod = ZeModule(ctx, dev, image)
+    build_flags = get(ENV, "ONEAPI_BUILD_FLAGS", "")
+    mod = ZeModule(ctx, dev, image; build_flags = build_flags == "auto" ? "" : build_flags)
     kernel = kernels(mod)[entry]
+    # ONEAPI_BUILD_FLAGS=auto: the large register file only for kernels that spill without it
+    if build_flags == "auto" && oneL0.properties(kernel).spillMemSize > 0
+        mod = ZeModule(ctx, dev, image; build_flags = "-ze-opt-large-register-file")
+        kernel = kernels(mod)[entry]
+    end
     kernel.exception_sites = exception_sites
+    if haskey(ENV, "ONEAPI_KERNEL_REPORT")
+        props = oneL0.properties(kernel)
+        println(stderr, "kernel ", entry, " spill=", props.spillMemSize, " private=", props.privateMemSize,
+                " maxgroup=", props.maxGroupSize, " simd=", props.maxSubgroupSize)
+    end
 
     # Kernels receive their arrays as `oneDeviceArray` structs, so to Level Zero every USM
     # pointer they dereference is an indirect access. Without declaring that, the driver

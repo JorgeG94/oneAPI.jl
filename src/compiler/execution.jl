@@ -331,6 +331,11 @@ end
 const zefunction_lock = ReentrantLock()
 
 function zefunction(f::F, tt::TT=Tuple{}; kwargs...) where {F,TT}
+    # arguments that don't fit in the argument space are passed through memory (indirect.jl)
+    if exceeds_argument_space(F, tt)
+        name = something(get(kwargs, :name, nothing), "indirect_" * lstrip(string(F.name.name), '#'))
+        return zefunction(IndirectArguments{F,tt}(f), Tuple{ArgumentBuffer}; kwargs..., name)
+    end
     # the kernel also depends on the task's context and device, see `zefunction_link`
     kw = values(kwargs)
     fun = GPUCompiler.cached_lookup(KernelLinker(F, tt, kw), ZeKernel, F, tt,
